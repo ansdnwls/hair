@@ -1,0 +1,30 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Next
+node_modules/
+frontend/node_modules/
+frontend/.next/
+
+# Build artifacts
+dist/
+build/
+
+# Local backup files created during edits
+*.bak
+*.bak2
+*.bak3
+*.bak4
+*.bak5
+*.bak6

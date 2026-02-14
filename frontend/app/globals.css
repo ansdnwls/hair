@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4efe8;
+  --panel: #fffaf4;
+  --ink: #1b1612;
+  --brand: #8b4513;
+}
+
+body {
+  background: radial-gradient(circle at top left, #fff8ef, #f0e6d8 55%, #e7dac9);
+  color: var(--ink);
+}

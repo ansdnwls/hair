@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Python compile check
+        run: |
+          python -m py_compile backend/app/*.py
+      - name: Run backend tests
+        run: pytest backend/tests -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend deps
+        run: npm --prefix frontend ci
+      - name: Typecheck
+        run: npm --prefix frontend run typecheck
+      - name: Build
+        run: npm --prefix frontend run build
+
+  api_smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hairproject
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hairproject"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/hairproject
+      REDIS_URL: redis://127.0.0.1:6379/0
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_BUCKET: hairproject
+      S3_ACCESS_KEY: minioadmin
+      S3_SECRET_KEY: minioadmin
+      APP_JWT_SECRET: ci-secret
+      PUBLIC_APP_URL: http://localhost:3000
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio:latest server /data --console-address ":9001"
+      - name: Wait for MinIO
+        run: |
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:9000/minio/health/live > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO failed to start"
+          docker logs minio || true
+          exit 1
+      - name: Apply migrations
+        run: alembic -c backend/alembic.ini upgrade head
+      - name: Start API
+        run: |
+          nohup uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
+      - name: Wait for health
+        run: |
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API failed to start"
+          cat backend.log || true
+          exit 1
+      - name: Runtime smoke
+        run: |
+          pwsh -File scripts/runtime-smoke.ps1 -ApiBase http://127.0.0.1:8000 -Email owner@seed.salon -Password Passw0rd!
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p ci-diagnostics
+          cp backend.log ci-diagnostics/backend.log || true
+          docker logs minio > ci-diagnostics/minio.log 2>&1 || true
+          docker ps -a > ci-diagnostics/docker-ps.log || true
+      - name: Upload diagnostics artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-smoke-diagnostics
+          path: ci-diagnostics
