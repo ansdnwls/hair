@@ -64,6 +64,10 @@ alembic -c alembic.ini revision -m "your_change"
 Notes:
 - FastAPI startup no longer calls `Base.metadata.create_all`.
 - Backend container runs `alembic upgrade head` before starting API.
+- Maintenance guide: `docs/database-maintenance.md`
+- Index audit SQL: `docs/sql/index-audit.sql`
+- Migration writing template: `docs/migrations/migration-template.md`
+- Alembic revision stub: `backend/alembic/templates/revision_template.py`
 
 ## Result page route
 
@@ -119,7 +123,7 @@ Notes:
 - On deletion failure:
   - retry is attempted
   - event `bug_report_attachment_delete_failed` is written
-- `GET /api/bug-reports/{id}` exposes attachment status (`PURGED` -> "첨부 자동 삭제됨" semantics).
+- `GET /api/bug-reports/{id}` exposes attachment status (`PURGED` -> "첨�? ?�동 ??��?? semantics).
 
 ## Logging and signature safety
 
@@ -145,7 +149,7 @@ Notes:
   - `AI_PROVIDER_API_KEY_FILE=/run/secrets/ai_provider_api_key` (recommended)
   - `AI_PROVIDER_API_KEY=...` (fallback)
   - `AI_PROVIDER_BASE_URL=...`
-  - `AI_PROVIDER_HEALTH_ENDPOINT=/health` (used by "연결 테스트")
+  - `AI_PROVIDER_HEALTH_ENDPOINT=/health` (used by "?�결 ?�스??)
   - `AI_PROVIDER_HAIR_ENDPOINT` / `AI_PROVIDER_COLOR_ENDPOINT`
   - optional: `AI_PROVIDER_AUTH_HEADER`, `AI_PROVIDER_AUTH_PREFIX`, `AI_PROVIDER_TIMEOUT_SECONDS`
 - The adapter accepts provider responses with image URL or base64 image fields.
@@ -251,3 +255,4 @@ If docker compose is already running:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/release-gate.ps1 -SkipDockerComposeUp
 ```
+

@@ -21,7 +21,7 @@ jobs:
         run: |
           python -m py_compile backend/app/*.py
       - name: Run backend tests
-        run: pytest backend/tests -q
+        run: PYTHONPATH=backend pytest backend/tests -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -129,3 +129,4 @@ jobs:
         with:
           name: api-smoke-diagnostics
           path: ci-diagnostics
+
