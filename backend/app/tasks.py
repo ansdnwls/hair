@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from celery import Celery
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .database import SessionLocal
 from .models import BugReport, Job, JobVariant, TelemetryEvent, TenantSettings, UsageEvent
 from .prompts import PROMPT_HAIR_FEMALE_20, PROMPT_HAIR_MALE_20
@@ -14,6 +15,14 @@ from .services.storage import delete_object_url_with_retry, upload_bytes
 
 celery_app = Celery('hairproject_worker', broker=os.getenv('REDIS_URL', 'redis://redis:6379/0'))
 celery_app.conf.update(result_backend=os.getenv('REDIS_URL', 'redis://redis:6379/0'))
+
+
+def _sanitize_error_text(raw: str) -> str:
+    text = raw or ''
+    secret = settings.get_ai_provider_api_key()
+    if secret:
+        text = text.replace(secret, '[REDACTED]')
+    return text[:500]
 
 
 @celery_app.task(name='run_job', bind=True, max_retries=1)
@@ -37,11 +46,13 @@ def run_job(self, job_id: str):
                 prompt = job.meta_json.get('kids_prompt')
             else:
                 prompt = PROMPT_HAIR_MALE_20 if job.meta_json.get('gender') == 'male' else PROMPT_HAIR_FEMALE_20
-            image_bytes = generate_hair_grid(prompt)
+            image_bytes = generate_hair_grid(prompt, job.input_image_url)
             usage_kind = 'HAIR'
         else:
             prompt = job.meta_json.get('render_prompt', '')
-            image_bytes = generate_color_grid(prompt)
+            selected_variant_id = (job.meta_json or {}).get('selected_variant_id')
+            selected_variant = db.query(JobVariant).filter(JobVariant.id == selected_variant_id).first() if selected_variant_id else None
+            image_bytes = generate_color_grid(prompt, job.input_image_url, selected_variant.image_url if selected_variant else None)
             usage_kind = 'COLOR'
         set_progress(job, 40)
 
@@ -86,7 +97,7 @@ def run_job(self, job_id: str):
         job = db.query(Job).filter(Job.id == job_id).first()
         if job:
             job.status = 'FAILED'
-            job.meta_json = {**(job.meta_json or {}), 'error': str(exc), 'progress': 100}
+            job.meta_json = {**(job.meta_json or {}), 'error': _sanitize_error_text(str(exc)), 'progress': 100}
             db.commit()
         raise self.retry(exc=exc)
     finally:

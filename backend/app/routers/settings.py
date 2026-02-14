@@ -1,15 +1,20 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from ..config import settings as app_settings
 from ..database import get_db
 from ..deps import get_current_identity
 from ..models import TenantSettings
 from ..schemas import TenantSettingsPatchRequest
+from ..services.provider import test_provider_connection
 
 router = APIRouter(prefix='/api/tenant', tags=['tenant-settings'])
 
 
 def serialize_settings(row: TenantSettings | None):
+    provider_connected = bool(app_settings.get_ai_provider_api_key())
+    provider_mode = app_settings.AI_PROVIDER_MODE
+
     if not row:
         return {
             'logo_url': None,
@@ -21,6 +26,8 @@ def serialize_settings(row: TenantSettings | None):
             'kids_retention_result_hours': 24,
             'bug_report_retention_hours': 24,
             'monthly_cap_amount': 300000,
+            'ai_provider_mode': provider_mode,
+            'ai_provider_connected': provider_connected,
         }
 
     return {
@@ -33,6 +40,8 @@ def serialize_settings(row: TenantSettings | None):
         'kids_retention_result_hours': row.kids_retention_result_hours,
         'bug_report_retention_hours': row.bug_report_retention_hours,
         'monthly_cap_amount': row.monthly_cap_amount,
+        'ai_provider_mode': provider_mode,
+        'ai_provider_connected': provider_connected,
     }
 
 
@@ -57,3 +66,9 @@ def patch_settings(body: TenantSettingsPatchRequest, identity=Depends(get_curren
     db.commit()
     db.refresh(row)
     return serialize_settings(row)
+
+
+@router.post('/settings/test-provider')
+def test_provider(identity=Depends(get_current_identity)):
+    _ = identity
+    return test_provider_connection()

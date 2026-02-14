@@ -125,11 +125,30 @@ Notes:
 
 - Backend container runs `uvicorn` with `--no-access-log` to avoid logging signed query parameters.
 - Audit/telemetry payloads do not store full presigned query strings.
+- Provider API key is server-side only and is never sent to frontend.
+- Live provider errors are sanitized to avoid leaking provider response bodies or secrets.
+
+## API key security checklist
+
+- Never put provider API keys in frontend env (`NEXT_PUBLIC_*`).
+- Store keys only in backend/worker runtime secret manager or environment.
+- Prefer file-mounted secret (`AI_PROVIDER_API_KEY_FILE`) over plain env in production.
+- Rotate API keys periodically and immediately after suspected exposure.
+- Restrict provider key scope/IP/referrer in provider console when available.
 
 ## Notes
 
 - Hair prompts (`PROMPT_HAIR_MALE_20`, `PROMPT_HAIR_FEMALE_20`) are stored verbatim in `backend/app/prompts.py` and passed unchanged to hair generation.
-- Current provider adapter is a mock image grid generator (`backend/app/services/provider.py`) to make local MVP deterministic.
+- Current provider mode defaults to `AI_PROVIDER_MODE=mock` and returns deterministic mock grids.
+- To run real image generation (`live` adapter already wired), set:
+  - `AI_PROVIDER_MODE=live`
+  - `AI_PROVIDER_API_KEY_FILE=/run/secrets/ai_provider_api_key` (recommended)
+  - `AI_PROVIDER_API_KEY=...` (fallback)
+  - `AI_PROVIDER_BASE_URL=...`
+  - `AI_PROVIDER_HEALTH_ENDPOINT=/health` (used by "연결 테스트")
+  - `AI_PROVIDER_HAIR_ENDPOINT` / `AI_PROVIDER_COLOR_ENDPOINT`
+  - optional: `AI_PROVIDER_AUTH_HEADER`, `AI_PROVIDER_AUTH_PREFIX`, `AI_PROVIDER_TIMEOUT_SECONDS`
+- The adapter accepts provider responses with image URL or base64 image fields.
 - `usage_events` are created only when job status becomes `SUCCEEDED`.
 - Job creation is blocked when `estimated_amount >= monthly_cap_amount`.
 - Job result and variants are returned as pre-signed GET URLs.
@@ -195,6 +214,22 @@ Optional parameters:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/runtime-smoke.ps1 -ApiBase http://localhost:8000 -Email owner@seed.salon -Password Passw0rd!
 ```
+
+## Live generation quick test
+
+1. Set provider env in `.env` (or docker env):
+   - `AI_PROVIDER_MODE=live`
+   - `AI_PROVIDER_API_KEY_FILE=/run/secrets/ai_provider_api_key` (recommended)
+   - `AI_PROVIDER_API_KEY=...` (fallback)
+   - `AI_PROVIDER_BASE_URL=...`
+2. Restart backend/worker:
+```powershell
+docker compose -f infra/docker-compose.yml up -d --build backend worker
+```
+3. Test flow:
+   - Login -> `/tablet/capture`
+   - Upload selfie -> generate hair grid
+   - If provider integration fails, job detail `reason`/`error` in `GET /api/jobs/{jobId}` will include adapter error.
 
 ## Tenant branding header
 
